@@ -1,5 +1,12 @@
-streamlit==1.32.0
-google-genai==0.3.0
-pandas==2.2.1
-sodapy==2.2.0
-python-dotenv==1.0.1
+# Both agents use the google-genai SDK. The older google-generativeai package is
+# end-of-life and no longer receives fixes. types.ImageConfig, which app.py needs
+# for 16:9 campaign visuals, was not present before 2.0.0.
+google-genai>=2.0.0,<3.0.0
+streamlit>=1.32.0,<2.0.0
+pandas>=2.2.1,<3.0.0
+sodapy>=2.2.0,<3.0.0
+python-dotenv>=1.0.1,<2.0.0
+thefuzz>=0.22.1,<0.23.0
+# Provides thefuzz's C-speed matcher; without it thefuzz falls back to pure Python.
+python-Levenshtein>=0.25.0
+geopy>=2.4.1,<3.0.0
