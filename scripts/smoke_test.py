@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import sys
 
+import pandas as pd
+
 from civic_lens.nyc_data import (
     coordinates_from_record,
     fetch_unfunded_requests,
@@ -42,11 +44,18 @@ def main() -> int:
     if calls.total_calls == 5000:
         failures.append("311 total is exactly 5000, which suggests truncation")
 
+    # The register numbers boroughs alphabetically, so a Brooklyn search must
+    # return boro=2. Checking the borough code that comes back guards against
+    # silently reverting to the standard NYC codes, which return Manhattan here.
     df = fetch_unfunded_requests("traffic safety", borough="Brooklyn", limit=1000)
     print(f"\nrequests rows={len(df)}")
     if df.empty:
         failures.append("no budget requests returned")
     else:
+        codes = set(df.get("boro", pd.Series(dtype=str)).astype(str))
+        print(f"         borough codes returned={codes} (expected {{'2'}} for Brooklyn)")
+        if codes != {"2"}:
+            failures.append(f"Brooklyn search returned borough codes {codes}, expected {{'2'}}")
         if "tracking_code" in df:
             duplicates = len(df) - df.tracking_code.nunique()
             print(f"         duplicate tracking codes after dedupe={duplicates}")

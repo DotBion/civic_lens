@@ -12,12 +12,28 @@ def test_escape_soql_literal_neutralizes_quotes():
 
 def test_denial_clause_escapes_injected_quotes():
     """A crafted borough value must not be able to close the string literal."""
-    clause = nyc_data.build_requests_query("safety", borough="Brooklyn")["where"]
-    assert "boro = '3'" in clause
-
     injected = nyc_data.escape_soql_literal("1' OR 1=1 --")
     assert "''" in injected
     assert injected.count("'") % 2 == 0
+
+
+def test_register_uses_alphabetical_borough_codes():
+    """The register numbers boroughs alphabetically, not with standard NYC codes.
+
+    Verified against the full dataset: every row whose address text names
+    "Bronx" is boro=1 and every row naming "Brooklyn" is boro=2. Using the
+    standard codes (1=Manhattan, 2=Bronx, 3=Brooklyn) answers a Brooklyn search
+    with Manhattan records.
+    """
+    assert nyc_data.BOROUGH_CODES == {
+        "Bronx": "1",
+        "Brooklyn": "2",
+        "Manhattan": "3",
+        "Queens": "4",
+        "Staten Island": "5",
+    }
+    assert "boro = '2'" in nyc_data.build_requests_query("safety", borough="Brooklyn")["where"]
+    assert "boro = '3'" in nyc_data.build_requests_query("safety", borough="Manhattan")["where"]
 
 
 def test_requests_query_omits_borough_when_unknown():
@@ -107,8 +123,32 @@ def test_location_label_falls_back_to_street_and_ignores_placeholders():
 
 
 def test_borough_name_maps_codes_and_defaults():
-    assert nyc_data.borough_name("3") == "Brooklyn"
+    assert nyc_data.borough_name("1") == "Bronx"
+    assert nyc_data.borough_name("2") == "Brooklyn"
+    assert nyc_data.borough_name("3") == "Manhattan"
     assert nyc_data.borough_name("9") == "New York"
+
+
+def test_coordinates_rejected_when_nta_names_another_borough():
+    """The register's own geocoding can place a Bronx address in Manhattan.
+
+    A real example: "PS 138, Bronx, NY" is boro=1 (Bronx) but carries nta
+    MN1102 and zip 10035, both in Manhattan.
+    """
+    mislocated = {"boro": "1", "nta": "MN1102", "latitude": "40.8", "longitude": "-73.93"}
+    assert nyc_data.coordinates_agree_with_borough(mislocated) is False
+    assert nyc_data.coordinates_from_record(mislocated) == (None, None)
+
+
+def test_coordinates_kept_when_nta_matches_borough():
+    consistent = {"boro": "1", "nta": "BX0802", "latitude": "40.88", "longitude": "-73.91"}
+    assert nyc_data.coordinates_agree_with_borough(consistent) is True
+    assert nyc_data.coordinates_from_record(consistent) == (40.88, -73.91)
+
+
+@pytest.mark.parametrize("record", [{}, {"boro": "1"}, {"boro": "1", "nta": ""}, {"nta": "BX01"}])
+def test_missing_nta_does_not_discard_coordinates(record):
+    assert nyc_data.coordinates_agree_with_borough(record) is True
 
 
 def test_evidence_defaults_report_availability():

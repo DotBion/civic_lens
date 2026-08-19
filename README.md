@@ -70,6 +70,32 @@ Live data check: `python scripts/smoke_test.py` (network only, no keys needed)
   coordinates. The rest are geocoded from free-text address fields, and results
   that land outside the record's own borough are discarded rather than shown.
 
+### A trap in this dataset: borough codes are alphabetical
+
+The Register of Community Board Budget Requests numbers boroughs
+**alphabetically**, not with the standard NYC borough codes:
+
+| `boro` | Borough | Standard NYC code would say |
+| --- | --- | --- |
+| `1` | Bronx | Manhattan |
+| `2` | Brooklyn | Bronx |
+| `3` | Manhattan | Brooklyn |
+| `4` | Queens | Queens |
+| `5` | Staten Island | Staten Island |
+
+Assuming the standard codes returns the wrong borough for three of the five, and
+does so silently: a Brooklyn search answers with Manhattan records. Verified
+against all 95,389 rows — every row whose address text names "Bronx" is
+`boro=1` and every row naming "Brooklyn" is `boro=2`, and community board
+numbers agree (only `boro=2` reaches board 18, which only Brooklyn has).
+
+The register's own derived columns (`latitude`, `longitude`, `nta`, `postcode`,
+`council_disctrict`) were generated under the standard-code assumption, so for
+boroughs 1–3 they can point at the wrong borough: a row reading
+`"PS 138, Bronx, NY"` carries NTA `MN1102` and zip `10035`, both in Manhattan.
+Stored coordinates are therefore screened against the record's borough via the
+NTA prefix and dropped when they disagree.
+
 ---
 
 ## 📂 NYC Open Data Sources

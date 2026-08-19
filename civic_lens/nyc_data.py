@@ -25,14 +25,43 @@ CRASHES_DATASET = "h9gi-nx95"
 # 311 Service Requests from 2010 to Present
 SERVICE_311_DATASET = "erm2-nwe9"
 
+# This register numbers boroughs ALPHABETICALLY, not with the standard NYC
+# borough codes (where 1 is Manhattan and 2 is the Bronx). Verified three ways
+# against the full 95,389-row dataset:
+#
+#   * Of the rows whose own address text names a borough, the split is total:
+#     all 841 saying "Bronx" are boro=1, all 1,684 saying "Brooklyn" are boro=2,
+#     and all 30 saying "Staten Island" are boro=5.
+#   * Community board numbers match: boro=2 runs to board 18 and only Brooklyn
+#     has 18 boards; boro=4 runs to 14 (Queens); boro=5 runs to 3 (Staten
+#     Island); boro=1 and boro=3 run to 12, as Bronx and Manhattan both do.
+#   * Sample addresses agree, e.g. boro=1 holds "519 St Anns Avenue, Bronx".
+#
+# Using the standard codes here silently returns the wrong borough for three of
+# the five: a Brooklyn search answers with Manhattan records, Manhattan with
+# Bronx, and Bronx with Brooklyn.
 BOROUGH_CODES = {
-    "Manhattan": "1",
-    "Bronx": "2",
-    "Brooklyn": "3",
+    "Bronx": "1",
+    "Brooklyn": "2",
+    "Manhattan": "3",
     "Queens": "4",
     "Staten Island": "5",
 }
 BOROUGH_NAMES = {code: name for name, code in BOROUGH_CODES.items()}
+
+# The register's derived geo columns (latitude, longitude, nta, postcode,
+# council_disctrict) were themselves produced under the standard-code
+# assumption, so for boroughs 1-3 they can point at the wrong borough entirely:
+# a row reading "PS 138, Bronx, NY" (boro=1) carries nta MN1102 and zip 10035,
+# both in Manhattan. The NTA prefix says which borough the stored coordinates
+# actually fall in, so it is used to screen them.
+NTA_PREFIXES = {
+    "Bronx": "BX",
+    "Brooklyn": "BK",
+    "Manhattan": "MN",
+    "Queens": "QN",
+    "Staten Island": "SI",
+}
 
 # The `response` column is free text written by OMB. Grouping it by outcome
 # matters because the three categories are not interchangeable: "further study
@@ -192,12 +221,33 @@ def fetch_unfunded_requests(
     return df
 
 
+def coordinates_agree_with_borough(record: object) -> bool:
+    """Check a record's stored coordinates against the borough it belongs to.
+
+    Returns True when there is no NTA to judge by, so a missing label never
+    discards otherwise usable coordinates.
+    """
+    if record is None:
+        return True
+
+    get = record.get if hasattr(record, "get") else lambda k, d=None: None
+    nta = str(get("nta") or "").strip().upper()
+    if len(nta) < 2:
+        return True
+
+    expected = NTA_PREFIXES.get(borough_name(get("boro")))
+    if expected is None:
+        return True
+    return nta.startswith(expected)
+
+
 def coordinates_from_record(record: object) -> tuple[float | None, float | None]:
-    """Read the register's own latitude/longitude for a record, if present.
+    """Read the register's own latitude/longitude for a record, if usable.
 
     Only 2,447 of 95,389 rows carry coordinates, so callers still need a
-    geocoding fallback -- but when the dataset already knows where a request is,
-    round-tripping the address through a geocoder only adds a chance of error.
+    geocoding fallback. Coordinates that fall in a different borough than the
+    record's own are discarded, because a pin in the wrong borough is worse for
+    a hyper-local campaign than no pin at all.
     """
     if record is None:
         return None, None
@@ -210,6 +260,8 @@ def coordinates_from_record(record: object) -> tuple[float | None, float | None]
         return None, None
 
     if pd.isna(lat) or pd.isna(lon) or (lat == 0 and lon == 0):
+        return None, None
+    if not coordinates_agree_with_borough(record):
         return None, None
     return lat, lon
 
